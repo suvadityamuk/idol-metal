@@ -327,6 +327,18 @@ The development scripts in `tools/` expect the official idol-sdk checkout next t
 (`../reference/idol-sdk`), as it was during the port. The full write-up, with every number and what was and was not
 verified, is [REPORT.md](REPORT.md).
 
+## Related
+
+Part of [Idol everywhere](https://huggingface.co/collections/hugging-3d/idol-everywhere-6b0e6aa686dd80488c009e5d), built on Speri Labs' [Idol](https://huggingface.co/speridlabs/idol).
+
+| | Hugging Face | GitHub |
+|---|---|---|
+| Official | [model](https://huggingface.co/speridlabs/idol) · [Space](https://huggingface.co/spaces/speridlabs/idol) | [idol-sdk](https://github.com/speridlabs/idol-sdk) |
+| Diffusers port | [idol-diffusers-3d](https://huggingface.co/suvadityamuk/idol-diffusers-3d) | [diffusers-3d](https://github.com/suvadityamuk/diffusers-3d) |
+| NVIDIA (CUDA) | [kernels](https://huggingface.co/kernels/suvadityamuk/idol-cuda) · [Space](https://huggingface.co/spaces/suvadityamuk/idol-cuda-demo) | [idol-cuda](https://github.com/suvadityamuk/idol-cuda) |
+| Apple Silicon (PyTorch MPS + Metal) | [kernels](https://huggingface.co/kernels/suvadityamuk/idol-metal) | [idol-metal](https://github.com/suvadityamuk/idol-metal) |
+| Apple Silicon (MLX) | [kernels](https://huggingface.co/kernels/suvadityamuk/idol-mlx) | [idol-mlx](https://github.com/suvadityamuk/idol-mlx) |
+
 ## Credits
 
 - [Idol](https://huggingface.co/speridlabs/idol) and [idol-sdk](https://github.com/speridlabs/idol-sdk) by Speri Labs
