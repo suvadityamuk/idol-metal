@@ -53,6 +53,10 @@ def parse():
     p.add_argument('--gaussians', '--num-gaussians', dest='gaussians', type=int, default=262144,
                    help='number of Gaussians, 32,768 to 1,048,576 (default 262,144)')
     p.add_argument('--build', choices=['fast', 'parity'], default='fast')
+    p.add_argument('--ane', action='store_true',
+                   help='opt-in zero-copy GPU+ANE CFG ping-pong (enables macOS 14/15 Metal 3; incompatible with parity)')
+    p.add_argument('--ane-cache', default='~/.cache/idol-metal-ane', metavar='DIR',
+                   help='cache directory for exported CoreML ANE block .mlpackage files (used with --ane)')
     p.add_argument('--local-kernels', default=None, metavar='PATH',
                    help='kernel-builder project directory holding build/<variant>/ (e.g. kernel/) instead of the Hub')
     p.add_argument('--check', default=None, metavar='REF.ply', help='byte-compare the .ply; exit 1 if it differs')
@@ -61,20 +65,24 @@ def parse():
     return p.parse_args()
 
 
-def check_platform():
+def check_platform(allow_metal3=False):
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SetupError(f'idol-metal needs macOS on Apple silicon; this is {platform.system()} {platform.machine()}.')
     ver = platform.mac_ver()[0]
     major = int(ver.split('.')[0]) if ver else 0
-    if major < 26:
+    min_major = 14 if allow_metal3 else 26
+    if major < min_major:
+        if allow_metal3:
+            raise SetupError(f'macOS {ver or "(unknown)"} is not supported: --ane needs macOS 14 or later.')
         raise SetupError(f'macOS {ver or "(unknown)"} is not supported: the linear_gelu kernel uses Metal 4 '
-                         '(MetalPerformancePrimitives), which needs macOS 26 or later. Only macOS 26.6.2 was tested.')
+                         '(MetalPerformancePrimitives), which needs macOS 26 or later (pass --ane for macOS 14/15 '
+                         'Metal 3 + ANE mode). Only macOS 26.6.2 was tested for the Metal 4 build.')
     import torch
     if not torch.backends.mps.is_available():
         built = torch.backends.mps.is_built()
         raise SetupError('PyTorch reports no MPS device' + ('' if built else ' (this torch build has no MPS support)')
                          + '; idol-metal needs PyTorch with MPS on Apple silicon.')
-    return torch
+    return torch, major
 
 
 def load_kernels(local):
@@ -129,10 +137,15 @@ def main():
     out = a.out or os.path.splitext(os.path.basename(a.image))[0] + '.ply'
     if not out.endswith('.ply'):
         sys.exit('error: -o must end in .ply')
+    if a.ane and a.build == 'parity':
+        sys.exit('error: --ane is not compatible with --build parity (ANE FP16 arithmetic is close, not byte-identical)')
     t_start = time.perf_counter()
     try:
-        torch = check_platform()
-        pkg, source = load_kernels(a.local_kernels)      # before any large download: fail fast
+        torch, mac_major = check_platform(allow_metal3=a.ane)
+        if a.ane and mac_major < 26:
+            pkg, source = None, 'Metal 3 + CoreML ANE (macOS < 26: Metal 4 kernel package skipped)'
+        else:
+            pkg, source = load_kernels(a.local_kernels)      # before any large download: fail fast
         check_gated_access()
     except SetupError as e:
         sys.exit(f'error: {e}')
@@ -140,8 +153,9 @@ def main():
     from fast import ops
     from fast.pipeline import install
     from idol import IdolPipeline
-    ops.use_package(pkg)
-    desc = {'fast': 'fast (restructured sampler + idol-metal kernels)',
+    if pkg is not None:
+        ops.use_package(pkg)
+    desc = {'fast': 'fast (restructured sampler + idol-metal kernels)' + (' + ANE ping-pong' if a.ane else ''),
             'parity': 'parity (byte-identical to the official pipeline on MPS on the tested setup)'}
     print(f'device:  Apple silicon, MPS, macOS {platform.mac_ver()[0]}, torch {torch.__version__}')
     print(f'build:   {desc[a.build]}')
@@ -149,7 +163,13 @@ def main():
 
     t = time.perf_counter()
     pipe = IdolPipeline.from_pretrained('speridlabs/idol', device='mps')
-    install(pipe, ['parity'] if a.build == 'parity' else [])
+    if a.ane:
+        from fast.ane_pingpong import install_ane
+        if pkg is not None:
+            install(pipe, [])
+        install_ane(pipe, ane_cache_dir=a.ane_cache, use_kernels=(pkg is not None))
+    else:
+        install(pipe, ['parity'] if a.build == 'parity' else [])
     torch.mps.synchronize()
     print(f'load:    {time.perf_counter() - t:.1f} s (weights, encoders)')
 

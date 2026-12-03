@@ -11,3 +11,5 @@ logs/kernel_build*.log
 .DS_Store
 build/
 third_party/torch_metallib/
+native/ane_bridge/*.so
+.test_ane_cache/
